@@ -1,0 +1,1251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>人脸识别</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body {
+            width: 100%; height: 100%; overflow: hidden;
+            font-family: 'Segoe UI', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background: #0a0a1a;
+            -webkit-tap-highlight-color: transparent;
+            -webkit-user-select: none; user-select: none;
+            -webkit-touch-callout: none; touch-action: manipulation;
+        }
+        .container { display: flex; flex-direction: column; height: 100%; width: 100%; }
+
+        .header {
+            padding: env(safe-area-inset-top, 12px) 16px 8px; text-align: center;
+            flex-shrink: 0; position: relative; z-index: 10;
+            background: linear-gradient(180deg, rgba(26,26,46,1) 0%, rgba(26,26,46,0) 100%);
+        }
+        .header h1 { font-size: 1.25rem; color: #e94560; font-weight: 700; letter-spacing: 1px; }
+        .header .subtitle { font-size: 0.7rem; color: rgba(255,255,255,0.35); margin-top: 2px; }
+
+        .video-section {
+            flex: 1; position: relative; min-height: 0; display: flex;
+            align-items: center; justify-content: center; background: #000;
+            margin: 0 8px; border-radius: 16px; overflow: hidden;
+        }
+        .video-wrapper { position: relative; width: 100%; height: 100%; }
+        video, canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+        video { z-index: 1; }
+        canvas { z-index: 2; }
+
+        /* 加载蒙层 */
+        .loading-overlay {
+            position: absolute; inset: 0; z-index: 3;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: rgba(10,10,26,0.85); transition: opacity 0.4s;
+        }
+        .loading-overlay.hidden { opacity: 0; pointer-events: none; }
+        .spinner { width: 40px; height: 40px; border: 3px solid rgba(255,255,255,0.1); border-top-color: #e94560; border-radius: 50%; animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .loading-text { color: rgba(255,255,255,0.7); font-size: 0.85rem; margin-top: 16px; }
+        .loading-progress { width: 200px; height: 4px; background: rgba(255,255,255,0.1); border-radius: 2px; margin-top: 12px; overflow: hidden; }
+        .loading-progress-bar { height: 100%; background: linear-gradient(90deg, #e94560, #4ecdc4); border-radius: 2px; width: 0%; transition: width 0.3s; }
+
+        /* 底部 */
+        .bottom-bar {
+            flex-shrink: 0; padding: 10px 16px env(safe-area-inset-bottom, 16px);
+            display: flex; flex-direction: column; gap: 8px; z-index: 10;
+            background: linear-gradient(0deg, rgba(26,26,46,1) 0%, rgba(26,26,46,0) 100%);
+        }
+
+        /* 信息行 */
+        .info-row { display: flex; gap: 8px; }
+        .info-card {
+            flex: 1; background: rgba(255,255,255,0.06); border-radius: 12px;
+            padding: 8px 6px; text-align: center; border: 1px solid rgba(255,255,255,0.06);
+        }
+        .info-card .value { font-size: 1.25rem; font-weight: 700; color: #4ecdc4; line-height: 1.2; }
+        .info-card .label { font-size: 0.6rem; color: rgba(255,255,255,0.4); margin-top: 1px; text-transform: uppercase; letter-spacing: 0.5px; }
+        .info-card.highlight .value { color: #e94560; }
+
+        /* 两列行 */
+        .row-2col { display: flex; gap: 8px; align-items: center; }
+        /* 按钮行（可换行） */
+        .row-buttons { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
+        .name-input {
+            flex: 1; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.12);
+            background: rgba(255,255,255,0.08); color: #fff; font-size: 0.9rem;
+            outline: none; min-height: 42px; transition: border 0.2s;
+            font-family: inherit; -webkit-appearance: none;
+        }
+        .name-input::placeholder { color: rgba(255,255,255,0.3); }
+        .name-input:focus { border-color: rgba(78,205,196,0.5); }
+
+        .btn-small {
+            padding: 10px 16px; border: none; border-radius: 12px;
+            font-size: 0.85rem; font-weight: 700; color: #fff; cursor: pointer;
+            min-height: 42px; white-space: nowrap; transition: all 0.2s;
+            touch-action: manipulation; -webkit-appearance: none; letter-spacing: 0.5px;
+        }
+        .btn-small:active { transform: scale(0.96); opacity: 0.85; }
+
+        .btn-register { background: linear-gradient(135deg, #f39c12, #e67e22); box-shadow: 0 3px 12px rgba(243,156,18,0.3); }
+        .btn-switch { background: rgba(255,255,255,0.1); flex: 0 0 auto; padding: 10px 14px; }
+        .btn-switch:active { background: rgba(255,255,255,0.25); }
+        .btn-manage { background: rgba(255,255,255,0.1); flex: 0 0 auto; }
+
+        .btn-main {
+            width: 100%; padding: 14px; border: none; border-radius: 14px;
+            font-size: 1rem; font-weight: 700; color: #fff; cursor: pointer;
+            letter-spacing: 1px; transition: all 0.25s; min-height: 48px;
+            touch-action: manipulation; -webkit-appearance: none;
+        }
+        .btn-start { background: linear-gradient(135deg, #e94560, #d6336c); box-shadow: 0 4px 20px rgba(233,69,96,0.35); }
+        .btn-start:active { transform: scale(0.97); opacity: 0.9; }
+        .btn-start.running { background: linear-gradient(135deg, #0fa, #2ecc71); box-shadow: 0 4px 20px rgba(46,204,113,0.35); }
+        .btn-start:disabled { opacity: 0.35; pointer-events: none; }
+
+        .status-toast { text-align: center; color: rgba(255,255,255,0.5); font-size: 0.75rem; min-height: 16px; line-height: 16px; transition: color 0.3s; }
+        .status-toast.error { color: #e94560; }
+        .status-toast.success { color: #4ecdc4; }
+
+        /* 管理弹窗 */
+        .modal-mask {
+            position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.7);
+            display: flex; align-items: flex-end; justify-content: center;
+            opacity: 0; pointer-events: none; transition: opacity 0.3s;
+        }
+        .modal-mask.show { opacity: 1; pointer-events: auto; }
+        .modal-sheet {
+            width: 100%; max-width: 500px; max-height: 60vh; overflow-y: auto;
+            background: #1a1a2e; border-radius: 20px 20px 0 0; padding: 20px 16px env(safe-area-inset-bottom, 16px);
+        }
+        .modal-sheet h3 { color: #e94560; text-align: center; margin-bottom: 16px; font-size: 1rem; }
+        .modal-item {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 12px; border-radius: 10px; background: rgba(255,255,255,0.05); margin-bottom: 8px;
+        }
+        .modal-item .name { color: #fff; font-size: 0.9rem; font-weight: 600; }
+        .modal-item .count { color: rgba(255,255,255,0.4); font-size: 0.75rem; }
+        .btn-delete { padding: 6px 14px; border-radius: 8px; border: none; background: #e94560; color: #fff; font-size: 0.75rem; cursor: pointer; -webkit-appearance: none; }
+        .btn-delete:active { opacity: 0.8; }
+        .modal-empty { text-align: center; color: rgba(255,255,255,0.3); padding: 30px 0; font-size: 0.85rem; }
+        .btn-close { width: 100%; margin-top: 12px; padding: 12px; border-radius: 12px; border: none; background: rgba(255,255,255,0.1); color: #fff; font-size: 0.85rem; cursor: pointer; -webkit-appearance: none; }
+        .btn-close:active { opacity: 0.7; }
+
+        .btn-sticker {
+            background: rgba(255,255,255,0.1); flex: 0 0 auto; padding: 10px 12px;
+            border: 2px solid transparent; transition: all 0.25s;
+        }
+        .btn-sticker.active {
+            background: linear-gradient(135deg, #e94560, #d6336c);
+            border-color: rgba(255,255,255,0.3);
+            box-shadow: 0 0 16px rgba(233,69,96,0.45);
+            animation: stickerPulse 1.8s ease-in-out infinite;
+        }
+        @keyframes stickerPulse {
+            0%,100% { box-shadow: 0 0 10px rgba(233,69,96,0.35); }
+            50% { box-shadow: 0 0 20px rgba(233,69,96,0.55); }
+        }
+
+        /* ============ 原理解析 - 全屏移动端小白教程 ============ */
+        .btn-principle {
+            background: rgba(255,255,255,0.1); flex: 0 0 auto; padding: 10px 12px;
+            border: 2px solid transparent; transition: all 0.25s;
+        }
+        .btn-principle.active {
+            background: linear-gradient(135deg, #4ecdc4, #2ecc71);
+            border-color: rgba(255,255,255,0.3);
+            box-shadow: 0 0 16px rgba(78,205,196,0.45);
+            animation: pulse 1.8s ease-in-out infinite;
+        }
+        @keyframes pulse { 0%,100%{box-shadow:0 0 10px rgba(78,205,196,0.35)} 50%{box-shadow:0 0 20px rgba(78,205,196,0.55)} }
+
+        .principle-mask {
+            position: fixed; inset: 0; z-index: 200; background: #0a0a1a;
+            display: flex; flex-direction: column;
+            transform: translateY(100%); transition: transform 0.35s cubic-bezier(0.32,0.72,0,1);
+        }
+        .principle-mask.show { transform: translateY(0); }
+
+        .principle-topbar {
+            flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+            padding: env(safe-area-inset-top,12px) 16px 10px;
+            border-bottom: 1px solid rgba(255,255,255,0.06);
+        }
+        .principle-topbar h2 { font-size: 1.05rem; color: #4ecdc4; font-weight: 700; letter-spacing: 0.5px; }
+        .principle-topbar button {
+            width: 36px; height: 36px; border-radius: 50%; border: none;
+            background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.6);
+            font-size: 1.2rem; cursor: pointer; display: flex; align-items: center; justify-content: center;
+            transition: all 0.2s; -webkit-appearance: none;
+        }
+        .principle-topbar button:active { background: rgba(255,255,255,0.18); color: #fff; }
+
+        .principle-tabs {
+            flex-shrink: 0; display: flex; gap: 0; padding: 0 8px;
+            border-bottom: 1px solid rgba(255,255,255,0.06);
+            overflow-x: auto; -webkit-overflow-scrolling: touch;
+        }
+        .principle-tabs::-webkit-scrollbar { display: none; }
+        .principle-tab {
+            flex-shrink: 0; padding: 12px 10px 11px; border: none; background: none;
+            color: rgba(255,255,255,0.35); font-size: 0.82rem; cursor: pointer;
+            border-bottom: 2px solid transparent; transition: all 0.2s;
+            font-family: inherit; font-weight: 500; -webkit-appearance: none;
+            white-space: nowrap;
+        }
+        .principle-tab.active {
+            color: #4ecdc4; border-bottom-color: #4ecdc4; font-weight: 700;
+        }
+
+        .principle-body {
+            flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+            padding: 16px 16px env(safe-area-inset-bottom, 24px);
+        }
+        .principle-body > div { display: none; }
+        .principle-body > div.active { display: block; }
+
+        /* ===== 教程卡片系统 ===== */
+        .tut-hero {
+            text-align: center; padding: 8px 0 16px;
+        }
+        .tut-hero .icon { font-size: 2.8rem; display: block; margin-bottom: 6px; }
+        .tut-hero h3 {
+            font-size: 1.1rem; color: #4ecdc4; font-weight: 700; margin-bottom: 4px;
+        }
+        .tut-hero p {
+            font-size: 0.78rem; color: rgba(255,255,255,0.4); line-height: 1.6;
+        }
+
+        .tut-step {
+            background: rgba(255,255,255,0.04); border-radius: 16px;
+            padding: 16px; margin-bottom: 12px; border: 1px solid rgba(255,255,255,0.06);
+            position: relative;
+        }
+        .tut-step .step-num {
+            display: inline-block; width: 28px; height: 28px; line-height: 28px;
+            border-radius: 50%; background: linear-gradient(135deg,#4ecdc4,#2ecc71);
+            color: #fff; font-size: 0.75rem; font-weight: 700; text-align: center;
+            margin-bottom: 8px;
+        }
+        .tut-step h4 { font-size: 0.95rem; color: #fff; margin-bottom: 6px; font-weight: 700; }
+        .tut-step p {
+            font-size: 0.8rem; color: rgba(255,255,255,0.55); line-height: 1.75;
+        }
+        .tut-step .tut-highlight {
+            display: inline-block; background: rgba(78,205,196,0.12); color: #4ecdc4;
+            padding: 1px 8px; border-radius: 4px; font-weight: 600; font-size: 0.82rem;
+        }
+        .tut-step .tut-warn {
+            display: inline-block; background: rgba(233,69,96,0.12); color: #e94560;
+            padding: 1px 8px; border-radius: 4px; font-weight: 600; font-size: 0.82rem;
+        }
+
+        .tut-insight {
+            background: rgba(78,205,196,0.06); border: 1px solid rgba(78,205,196,0.15);
+            border-radius: 14px; padding: 14px 16px; margin-bottom: 14px;
+        }
+        .tut-insight .ti-icon { font-size: 1.2rem; margin-right: 6px; vertical-align: -2px; }
+        .tut-insight .ti-title { font-size: 0.82rem; color: #4ecdc4; font-weight: 700; margin-bottom: 4px; }
+        .tut-insight .ti-body {
+            font-size: 0.78rem; color: rgba(255,255,255,0.5); line-height: 1.7;
+        }
+
+        .tut-eg {
+            background: rgba(255,255,255,0.03); border-radius: 12px;
+            padding: 12px 14px; margin: 10px 0;
+            font-family: 'Consolas','Courier New',monospace; font-size: 0.78rem;
+            color: rgba(255,255,255,0.45); line-height: 1.8;
+            border-left: 3px solid rgba(78,205,196,0.3);
+        }
+        .tut-eg b { color: #4ecdc4; }
+        .tut-eg i { color: #e94560; font-style: normal; }
+
+        /* 实验台 */
+        .exp-intro {
+            font-size: 0.78rem; color: rgba(255,255,255,0.45); line-height: 1.7;
+            margin-bottom: 14px; text-align: center;
+        }
+        .exp-formula {
+            background: rgba(255,255,255,0.05); border-radius: 14px;
+            padding: 14px 16px; margin-bottom: 16px; line-height: 1.9;
+            font-family: 'Consolas','Courier New',monospace; font-size: 0.82rem;
+            color: rgba(255,255,255,0.55); border: 1px solid rgba(255,255,255,0.06);
+        }
+        .exp-formula b { color: #4ecdc4; }
+        .exp-formula i { color: #e94560; font-style: normal; }
+
+        .vec-block { margin-bottom: 14px; }
+        .vec-block h4 {
+            font-size: 0.72rem; color: rgba(255,255,255,0.4); margin-bottom: 8px;
+            font-weight: 500; text-transform: uppercase; letter-spacing: 1px;
+        }
+        .vec-stepper-row {
+            display: flex; gap: 8px; align-items: center; margin-bottom: 8px;
+        }
+        .vec-stepper-row .axis-tag {
+            width: 28px; height: 28px; border-radius: 8px; display: flex;
+            align-items: center; justify-content: center; font-weight: 700;
+            font-size: 0.75rem; color: #fff; flex-shrink: 0;
+        }
+        .vec-stepper-row .axis-tag.x { background: #e94560; }
+        .vec-stepper-row .axis-tag.y { background: #2ecc71; }
+        .vec-stepper-row .axis-tag.z { background: #3498db; }
+        .vec-stepper {
+            flex: 1; display: flex; align-items: center; gap: 0;
+        }
+        .vec-stepper button {
+            width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.12);
+            background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.7);
+            font-size: 1.3rem; cursor: pointer; display: flex; align-items: center; justify-content: center;
+            transition: all 0.15s; flex-shrink: 0; font-family: inherit; -webkit-appearance: none;
+        }
+        .vec-stepper button:active { background: rgba(78,205,196,0.2); border-color: #4ecdc4; color: #4ecdc4; }
+        .vec-stepper .val {
+            flex: 1; text-align: center; font-size: 1.15rem; font-weight: 700;
+            font-family: 'Consolas','Courier New',monospace; color: #fff;
+            min-height: 44px; display: flex; align-items: center; justify-content: center;
+        }
+
+        .exp-results { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+        .exp-res-row {
+            display: flex; align-items: center; justify-content: space-between;
+            background: rgba(255,255,255,0.04); border-radius: 10px;
+            padding: 10px 14px; border: 1px solid rgba(255,255,255,0.06);
+        }
+        .exp-res-row .lbl { font-size: 0.78rem; color: rgba(255,255,255,0.5); }
+        .exp-res-row .val {
+            font-size: 0.95rem; font-weight: 700; font-family: 'Consolas','Courier New',monospace;
+            color: #4ecdc4;
+        }
+        .exp-res-row.hl { border-color: rgba(233,69,96,0.25); background: rgba(233,69,96,0.06); }
+        .exp-res-row.hl .val { color: #e94560; }
+
+        .exp-commentary {
+            background: rgba(255,255,255,0.03); border-radius: 12px;
+            padding: 12px 14px; margin-top: 10px;
+            font-size: 0.78rem; color: rgba(255,255,255,0.45); line-height: 1.7;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+        .exp-commentary .comm-emoji { font-size: 1.1rem; }
+
+        /* 向量库 & 匹配 卡片 */
+        .principle-card {
+            background: rgba(255,255,255,0.04); border-radius: 14px; padding: 14px 16px;
+            margin-bottom: 10px; border: 1px solid rgba(255,255,255,0.06);
+        }
+        .principle-card .card-head {
+            display: flex; align-items: center; justify-content: space-between;
+            margin-bottom: 10px;
+        }
+        .principle-card .card-name { font-size: 1rem; font-weight: 700; color: #fff; }
+        .principle-card .card-badge {
+            font-size: 0.7rem; color: rgba(255,255,255,0.4); background: rgba(255,255,255,0.06);
+            padding: 3px 10px; border-radius: 20px;
+        }
+        .principle-card .card-row {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 6px 0; font-size: 0.85rem;
+        }
+        .principle-card .card-row .k { color: rgba(255,255,255,0.4); }
+        .principle-card .card-row .v {
+            font-weight: 600; font-family: 'Consolas','Courier New',monospace;
+        }
+        .principle-card .card-row .v.near { color: #2ecc71; }
+        .principle-card .card-row .v.far { color: #e94560; }
+        .principle-card .card-row .v.warn { color: #f39c12; }
+
+        .principle-empty {
+            text-align: center; color: rgba(255,255,255,0.2); padding: 40px 20px;
+            font-size: 0.9rem; line-height: 1.8;
+        }
+        .principle-subtitle {
+            font-size: 0.7rem; color: rgba(255,255,255,0.25); text-align: center;
+            padding: 12px 0; line-height: 1.6;
+        }
+
+        /* ============ 响应式 ============ */
+        @media (orientation: landscape) {
+            .container { flex-direction: row; }
+            .header { display: none; }
+            .video-section { flex: 1; margin: 8px; border-radius: 16px; }
+            .bottom-bar { width: 170px; min-width: 170px; justify-content: center; padding: 10px; gap: 6px; }
+            .info-row { flex-direction: column; }
+            .row-buttons { flex-direction: column; }
+            .btn-main { font-size: 0.8rem; padding: 10px; min-height: 40px; }
+            .btn-small { width: 100%; font-size: 0.72rem; padding: 8px 6px; min-height: 34px; }
+            .name-input { font-size: 0.75rem; padding: 8px; min-height: 34px; }
+            .info-card .value { font-size: 1rem; }
+            .info-card .label { font-size: 0.55rem; }
+            .info-card { padding: 6px 4px; }
+            .principle-mask { max-width: 400px; right: auto; border-radius: 0 16px 16px 0; }
+            .principle-tab { font-size: 0.72rem; padding: 10px 6px 9px; }
+        }
+
+        @media (max-width: 380px) {
+            .header h1 { font-size: 1.1rem; }
+            .header .subtitle { font-size: 0.62rem; }
+            .video-section { margin: 0 4px; border-radius: 12px; }
+            .bottom-bar { padding: 6px 8px env(safe-area-inset-bottom, 12px); gap: 6px; }
+            .info-card { padding: 6px 4px; border-radius: 10px; }
+            .info-card .value { font-size: 1rem; }
+            .info-card .label { font-size: 0.52rem; }
+            .btn-small { font-size: 0.72rem; padding: 8px 10px; min-height: 36px; border-radius: 10px; }
+            .btn-main { font-size: 0.88rem; padding: 11px; min-height: 42px; border-radius: 12px; }
+            .name-input { font-size: 0.8rem; padding: 8px 10px; min-height: 36px; border-radius: 10px; }
+            .row-buttons .btn-small { flex: 1 1 calc(50% - 3px); font-size: 0.68rem; padding: 8px 4px; }
+            .status-toast { font-size: 0.65rem; }
+            .principle-topbar { padding: env(safe-area-inset-top,8px) 12px 8px; }
+            .principle-topbar h2 { font-size: 0.95rem; }
+            .principle-tab { font-size: 0.7rem; padding: 9px 6px 8px; }
+            .principle-body { padding: 12px 12px env(safe-area-inset-bottom,20px); }
+            .tut-hero h3 { font-size: 0.95rem; }
+            .tut-step h4 { font-size: 0.85rem; }
+            .tut-step p { font-size: 0.74rem; }
+            .exp-formula { font-size: 0.72rem; padding: 12px 14px; }
+            .vec-stepper button { width: 40px; height: 40px; }
+            .vec-stepper .val { font-size: 1.05rem; }
+            .exp-commentary { font-size: 0.72rem; }
+        }
+
+        @media (min-width: 768px) {
+            .video-section { margin: 0 24px; border-radius: 20px; }
+            .bottom-bar { max-width: 480px; align-self: center; padding: 16px 0 env(safe-area-inset-bottom, 20px); }
+            .principle-mask { max-width: 480px; right: auto; border-radius: 0 20px 20px 0; }
+            .principle-tab { font-size: 0.85rem; padding: 12px 16px 11px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>人脸识别</h1>
+            <div class="subtitle">face-api.js · TensorFlow.js</div>
+        </div>
+
+        <div class="video-section">
+            <div class="video-wrapper">
+                <video id="video" autoplay muted playsinline webkit-playsinline></video>
+                <canvas id="overlay"></canvas>
+            </div>
+            <div class="loading-overlay" id="loadingOverlay">
+                <div class="spinner"></div>
+                <div class="loading-text" id="loadingText">正在加载 AI 模型...</div>
+                <div class="loading-progress">
+                    <div class="loading-progress-bar" id="loadingBar"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="bottom-bar">
+            <div class="info-row">
+                <div class="info-card">
+                    <div class="value" id="faceCount">0</div>
+                    <div class="label">人脸</div>
+                </div>
+                <div class="info-card">
+                    <div class="value" id="fps">0</div>
+                    <div class="label">FPS</div>
+                </div>
+                <div class="info-card highlight">
+                    <div class="value" id="knownCount">0</div>
+                    <div class="label">已知</div>
+                </div>
+            </div>
+            <div class="row-2col">
+                <button class="btn-small btn-switch" id="btnSwitch">🔄 切换</button>
+                <input class="name-input" id="nameInput" type="text" placeholder="输入名字，点注册..." maxlength="12" autocomplete="off">
+            </div>
+            <div class="row-buttons">
+                <button class="btn-small btn-register" id="btnRegister" style="opacity:0.4;pointer-events:none;">注册</button>
+                <button class="btn-small btn-manage" id="btnManage">管理</button>
+                <button class="btn-small btn-sticker" id="btnSticker">🐱 猫耳</button>
+                <button class="btn-small btn-principle" id="btnPrinciple">📐 原理</button>
+            </div>
+            <button id="btnStart" class="btn-main btn-start" disabled>启动摄像头</button>
+            <div class="status-toast" id="status">等待模型加载...</div>
+        </div>
+    </div>
+
+    <!-- 管理弹窗 -->
+    <div class="modal-mask" id="modalMask" onclick="this.classList.remove('show')">
+        <div class="modal-sheet" id="modalSheet" onclick="event.stopPropagation()">
+            <h3>已注册的人脸</h3>
+            <div id="modalList"></div>
+            <button class="btn-close" onclick="document.getElementById('modalMask').classList.remove('show')">关闭</button>
+        </div>
+    </div>
+
+    <!-- 原理解析 - 全屏小白教程 -->    <div class="principle-mask" id="principleMask">
+        <div class="principle-topbar">
+            <h2>📐 原理详解</h2>
+            <button id="btnPrincipleClose">&times;</button>
+        </div>
+        <div class="principle-tabs">
+            <button class="principle-tab active" data-tab="guide">📖 入门教程</button>
+            <button class="principle-tab" data-tab="exp">🧪 动手实验</button>
+            <button class="principle-tab" data-tab="db">🗄️ 向量库</button>
+            <button class="principle-tab" data-tab="match">🔍 实时识别</button>
+        </div>
+        <div class="principle-body">
+            <!-- 入门教程 -->
+            <div class="active" id="tab-guide">
+                <div class="tut-hero">
+                    <span class="icon">🧠</span>
+                    <h3>人脸识别到底是怎么做到的？</h3>
+                    <p>3分钟看懂 AI 如何用数学"记住"和"认出"一张脸</p>
+                </div>
+
+                <div class="tut-step">
+                    <div class="step-num">1</div>
+                    <h4>把脸变成一串数字</h4>
+                    <p>想象一下：每个人的脸都有一组独特的"数字签名"。就像你报自己的<span class="tut-highlight">身高、体重、年龄</span>别人能认出你一样，AI 用<span class="tut-highlight">128个数字</span>来精确描述一张脸。这串数字就叫<b>「向量」</b>。</p>
+                    <div class="tut-eg">
+                        比如：你的脸 → <b>[0.12, -0.34, 0.56, …（共128个数）…, 0.08]</b><br>
+                        &nbsp;&nbsp;&nbsp;&nbsp;你朋友的脸 → <b>[-0.21, 0.45, -0.33, …（共128个数）…, 0.11]</b>
+                    </div>
+                </div>
+
+                <div class="tut-step">
+                    <div class="step-num">2</div>
+                    <h4>比一比谁更像谁</h4>
+                    <p>有了向量之后，怎么知道两张脸是不是同一个人？很简单——<span class="tut-highlight">算距离</span>！</p>
+                    <p>就像你知道"身高170、体重60"和"身高168、体重62"很近，和"身高185、体重95"很远一样。两个向量算出来的<span class="tut-warn">「欧氏距离」越小，两张脸就越像</span>。</p>
+                    <div class="tut-eg">
+                        你和自己另一张照片的距离：<b>0.32</b>（很小 → 同一个人 ✅）<br>
+                        你和一个陌生人的距离：<b>0.89</b>（很大 → 不同的人 ❌）
+                    </div>
+                </div>
+
+                <div class="tut-step">
+                    <div class="step-num">3</div>
+                    <h4>三步完成识别</h4>
+                    <p>整个流程其实就三步：</p>
+                    <p>❶ <b>提取：</b>从摄像头画面中找到脸，生成128个数字的向量<br>
+                    ❷ <b>比对：</b>拿这个向量和之前注册过的所有向量挨个算距离<br>
+                    ❸ <b>判定：</b>距离小于<span class="tut-warn">0.5</span>就认定是同一个人，否则就是陌生人</p>
+                </div>
+
+                <div class="tut-insight">
+                    <div class="ti-title"><span class="ti-icon">💡</span>关键发现</div>
+                    <div class="ti-body">
+                        同一人的不同照片，向量距离<strong style="color:#2ecc71">总是很小</strong>（约0.3~0.5）；不同人的向量距离<strong style="color:#e94560">通常很大</strong>（约0.7以上）。这就是整个算法的核心——<b>你只需要一个距离数字就能区分不同的人！</b>
+                    </div>
+                </div>
+
+                <div class="tut-step">
+                    <div class="step-num">4</div>
+                    <h4>动手试试！</h4>
+                    <p>切换到 <b>🧪 动手实验</b> 标签，你可以调整两个向量的数值，亲眼看到距离是怎么变化的。</p>
+                    <p>切换到 <b>🔍 实时识别</b>，启动摄像头后就能看到你的脸和已注册的人脸之间的实时距离。</p>
+                </div>
+
+                <div class="principle-subtitle">⚠️ 注意：真实人脸向量有128维，这里用3维向量简化演示</div>
+            </div>
+
+            <!-- 向量实验 -->
+            <div id="tab-exp">
+                <div class="exp-intro">这是一个精简版向量实验台——真实的人脸向量有<b style="color:#4ecdc4">128维</b>，这里只展示3维让你直观感受</div>
+                <div class="exp-formula">
+                    <b>欧氏距离</b>： d(a,b) = ||a−b|| = √<i>Σ(aᵢ−bᵢ)²</i><br>
+                    <b>余弦相似度</b>： cos(a,b) = <i>a·b</i> / (<i>‖a‖ ‖b‖</i>)
+                </div>
+                <div class="vec-block" id="vecBlockA">
+                    <h4>向量 a（可以想象成"人脸A"）</h4>
+                </div>
+                <div class="vec-block" id="vecBlockB">
+                    <h4>向量 b（可以想象成"人脸B"）</h4>
+                </div>
+                <div class="exp-results" id="expResults"></div>
+                <div class="exp-commentary" id="expCommentary"></div>
+            </div>
+
+            <!-- 向量库 -->
+            <div id="tab-db">
+                <div class="exp-intro" style="text-align:left;margin-bottom:14px">
+                    每注册一张脸，系统都会提取128个数字保存起来。下面是你当前所有已注册的"数字签名"：
+                </div>
+                <div id="dbContent"><div class="principle-empty">还没有注册过人脸</div></div>
+            </div>
+
+            <!-- 实时匹配 -->
+            <div id="tab-match">
+                <div class="exp-intro" style="text-align:left;margin-bottom:14px">
+                    摄像头捕捉到人脸后，每秒计算当前人脸向量和每个注册向量的<span class="tut-warn">欧氏距离</span>。距离小于<b style="color:#2ecc71">0.5</b>就判定为同一人。
+                </div>
+                <div id="matchContent"><div class="principle-empty">摄像头未开启或未检测到人脸</div></div>
+                <div class="principle-subtitle" id="matchLegend">📏 &lt;0.5 = 识别 &nbsp;|&nbsp; 0.5~0.7 = 存疑 &nbsp;|&nbsp; &gt;0.7 = 陌生人</div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+    <script src="linear-algebra.js"></script>
+
+    <script>
+    (function() {
+        const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
+        const RECOGNITION_INTERVAL = 600; // ms, 多久做一次人脸识别匹配
+        const MATCH_THRESHOLD = 0.5; // 欧氏距离阈值 — 见 linear-algebra.js 的注释
+
+        // 描述符向量数据库 — 见 linear-algebra.js 的 createDescriptorStore
+        const store = createDescriptorStore('face_descriptors_v2');
+
+        // DOM
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('overlay');
+        const btnStart = document.getElementById('btnStart');
+        const btnRegister = document.getElementById('btnRegister');
+        const btnManage = document.getElementById('btnManage');
+        const btnSticker = document.getElementById('btnSticker');
+        const nameInput = document.getElementById('nameInput');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        const loadingText = document.getElementById('loadingText');
+        const loadingBar = document.getElementById('loadingBar');
+        const faceCountEl = document.getElementById('faceCount');
+        const fpsEl = document.getElementById('fps');
+        const knownCountEl = document.getElementById('knownCount');
+        const statusEl = document.getElementById('status');
+        const modalMask = document.getElementById('modalMask');
+        const modalList = document.getElementById('modalList');
+
+        let stream = null, isRunning = false, modelsLoaded = false, animFrameId = null;
+        let facingMode = 'user'; // 'user' = 前置, 'environment' = 后置
+        let fps = 0, lastFrameTime = performance.now(), frameCount = 0;
+        let lastRecognitionTime = 0;
+        let lastMatchResults = [];
+        let currentDescriptors = []; // 当前帧的描述符快照
+        let currentSticker = null; // 当前使用的贴纸 (null = 无, 'catEars' = 猫耳)
+
+        function updateKnownCount() {
+            knownCountEl.textContent = store.count();
+        }
+
+        // ============ UI helpers ============
+        function setStatus(msg, type) {
+            statusEl.textContent = msg;
+            statusEl.className = 'status-toast';
+            if (type) statusEl.classList.add(type);
+        }
+
+        function updateLoading(percent, text) {
+            loadingBar.style.width = percent + '%';
+            if (text) loadingText.textContent = text;
+        }
+
+        function showRegisteredList() {
+            const pool = store.getAll();
+            if (pool.length === 0) {
+                modalList.innerHTML = '<div class="modal-empty">还没有注册过任何人脸</div>';
+            } else {
+                modalList.innerHTML = pool.map((l, i) => `
+                    <div class="modal-item">
+                        <span class="name">${escHtml(l.name)}</span>
+                        <span class="count">${l.descriptors.length} 张</span>
+                        <button class="btn-delete" data-index="${i}">删除</button>
+                    </div>
+                `).join('');
+                modalList.querySelectorAll('.btn-delete').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        store.remove(pool[parseInt(btn.dataset.index)].name);
+                        updateKnownCount();
+                        showRegisteredList();
+                        setStatus('已删除', 'success');
+                    });
+                });
+            }
+            modalMask.classList.add('show');
+        }
+
+        function escHtml(s) {
+            const d = document.createElement('div');
+            d.textContent = s;
+            return d.innerHTML;
+        }
+
+        async function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+        // ============ Model loading ============
+        async function loadModels() {
+            setStatus('正在加载 AI 模型...');
+            try {
+                updateLoading(8, '人脸检测...');
+                await faceapi.nets.tinyFaceDetector.load(MODEL_URL);
+                updateLoading(28, '关键点定位...');
+                await faceapi.nets.faceLandmark68Net.load(MODEL_URL);
+                updateLoading(48, '表情识别...');
+                await faceapi.nets.faceExpressionNet.load(MODEL_URL);
+                updateLoading(68, '人脸识别模型...');
+                await faceapi.nets.faceRecognitionNet.load(MODEL_URL);
+                updateLoading(100, '就绪');
+                await sleep(400);
+
+                modelsLoaded = true;
+                loadingOverlay.classList.add('hidden');
+                setStatus('点击下方按钮启动摄像头', 'success');
+                btnStart.disabled = false;
+            } catch (err) {
+                console.error(err);
+                loadingText.textContent = '加载失败，请检查网络';
+                setStatus('模型加载失败，请刷新重试', 'error');
+            }
+        }
+
+        // ============ Camera ============
+        async function startCamera() {
+            const constraints = {
+                video: {
+                    facingMode: facingMode,
+                    width: { ideal: 480 }, height: { ideal: 640 }
+                },
+                audio: false
+            };
+            try {
+                stream = await navigator.mediaDevices.getUserMedia(constraints);
+            } catch (_) {
+                stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facingMode }, audio: false });
+            }
+            video.srcObject = stream;
+            await new Promise(resolve => {
+                video.onloadedmetadata = () => {
+                    canvas.width = video.videoWidth;
+                    canvas.height = video.videoHeight;
+                    resolve();
+                };
+            });
+            await video.play();
+
+            // 前置摄像头：视频镜像
+            video.style.transform = facingMode === 'user' ? 'scaleX(-1)' : 'none';
+
+            isRunning = true;
+            btnStart.textContent = '关闭摄像头';
+            btnStart.classList.add('running');
+            setStatus('正在实时检测...', 'success');
+            btnRegister.style.opacity = '1';
+            btnRegister.style.pointerEvents = 'auto';
+            detectLoop();
+        }
+
+        async function switchCamera() {
+            if (!isRunning) {
+                facingMode = facingMode === 'user' ? 'environment' : 'user';
+                return;
+            }
+            // 停止当前摄像头
+            isRunning = false;
+            if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
+            if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+            video.srcObject = null;
+            canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+            lastMatchResults = []; currentDescriptors = [];
+
+            // 切换方向
+            facingMode = facingMode === 'user' ? 'environment' : 'user';
+            setStatus('正在切换摄像头...');
+            await sleep(200);
+
+            // 重新启动
+            await startCamera();
+        }
+
+        function stopCamera() {
+            isRunning = false;
+            if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
+            if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+            video.srcObject = null;
+            canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+            faceCountEl.textContent = '0'; fpsEl.textContent = '0';
+            lastMatchResults = []; currentDescriptors = [];
+            btnStart.textContent = '启动摄像头';
+            btnStart.classList.remove('running');
+            btnRegister.style.opacity = '0.4';
+            btnRegister.style.pointerEvents = 'none';
+            setStatus('摄像头已关闭');
+        }
+
+        // ============ Detection loop ============
+        async function detectLoop() {
+            if (!isRunning) return;
+
+            try {
+                const options = new faceapi.TinyFaceDetectorOptions({
+                    inputSize: 224, scoreThreshold: 0.5
+                });
+
+                const now = performance.now();
+                const shouldRecognize = (now - lastRecognitionTime) > RECOGNITION_INTERVAL;
+
+                let result;
+                if (shouldRecognize) {
+                    // 做完整检测 + 描述符提取
+                    result = await faceapi.detectAllFaces(video, options)
+                        .withFaceLandmarks()
+                        .withFaceExpressions()
+                        .withFaceDescriptors();
+                    lastRecognitionTime = now;
+
+                    // 匹配 — 用 linear-algebra.js 的 matchAll (最近邻 + 欧氏距离)
+                    currentDescriptors = result.map(r => r.descriptor);
+                    lastMatchResults = matchAll(currentDescriptors, store.getAll(), MATCH_THRESHOLD);
+                } else {
+                    // 只做检测 + 关键点 + 表情
+                    result = await faceapi.detectAllFaces(video, options)
+                        .withFaceLandmarks()
+                        .withFaceExpressions();
+                }
+
+                // FPS
+                frameCount++;
+                if (now - lastFrameTime >= 1000) {
+                    fps = Math.round(frameCount / ((now - lastFrameTime) / 1000));
+                    frameCount = 0; lastFrameTime = now;
+                    fpsEl.textContent = fps;
+                }
+
+                const displaySize = { width: canvas.width, height: canvas.height };
+                const resized = faceapi.resizeResults(result, displaySize);
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                const isFlipped = facingMode === 'user';
+                const w = canvas.width;
+
+                if (resized.length > 0) {
+                    // 非贴纸模式下显示边框、标签和关键点
+                    if (currentSticker !== 'catEars') {
+                        resized.forEach((det, i) => {
+                            const box = det.detection.box;
+                            const match = lastMatchResults[i] || null;
+                            const isKnown = match && match.label !== 'unknown';
+                            const label = match ? match.label : '';
+
+                            // 翻转后的视觉 x 坐标
+                            const vx = isFlipped ? w - box.x - box.width : box.x;
+
+                            // === 形状/边框：在翻转上下文中绘制 ===
+                            ctx.save();
+                            if (isFlipped) ctx.setTransform(-1, 0, 0, 1, w, 0);
+
+                            if (isKnown) {
+                                ctx.strokeStyle = '#2ecc71';
+                                ctx.shadowColor = 'rgba(46, 204, 113, 0.7)';
+                            } else {
+                                ctx.strokeStyle = '#4ecdc4';
+                                ctx.shadowColor = 'rgba(78, 205, 196, 0.7)';
+                            }
+                            ctx.lineWidth = 2;
+                            ctx.shadowBlur = 12;
+                            ctx.strokeRect(box.x, box.y, box.width, box.height);
+                            ctx.shadowBlur = 0;
+                            ctx.restore();
+
+                            // === 文字：在正常上下文，用翻转后的视觉坐标 ===
+                            const tagH = 20;
+                            const topLabel = isKnown ? label : '未知';
+                            ctx.font = 'bold 12px "Segoe UI", "PingFang SC", sans-serif';
+                            const topLabelW = ctx.measureText(topLabel).width + 20;
+                            ctx.fillStyle = isKnown ? 'rgba(46,204,113,0.85)' : 'rgba(78,205,196,0.85)';
+                            ctx.beginPath();
+                            ctx.roundRect(vx, box.y - tagH, topLabelW, tagH, 6);
+                            ctx.fill();
+                            ctx.fillStyle = '#000';
+                            ctx.fillText(topLabel, vx + 8, box.y - 5);
+
+                            if (det.expressions) {
+                                const top = Object.entries(det.expressions).sort((a, b) => b[1] - a[1])[0];
+                                const expNames = { neutral:'平静', happy:'开心', sad:'悲伤', angry:'生气', fearful:'害怕', disgusted:'厌恶', surprised:'惊讶' };
+                                const expLabel = expNames[top[0]] || top[0];
+                                const expTagW = ctx.measureText(expLabel).width + 20;
+                                ctx.fillStyle = 'rgba(233,69,96,0.8)';
+                                ctx.beginPath();
+                                ctx.roundRect(vx, box.y + box.height + 4, expTagW, tagH, 6);
+                                ctx.fill();
+                                ctx.fillStyle = '#fff';
+                                ctx.fillText(expLabel, vx + 8, box.y + box.height + 18);
+                            }
+                        });
+
+                        // 关键点在翻转上下文中绘制
+                        ctx.save();
+                        if (isFlipped) ctx.setTransform(-1, 0, 0, 1, w, 0);
+                        faceapi.draw.drawFaceLandmarks(canvas, resized);
+                        ctx.restore();
+                    }
+
+                    // 绘制猫耳贴纸
+                    if (currentSticker === 'catEars') {
+                        resized.forEach(det => {
+                            drawCatEars(ctx, det.landmarks, det.detection.box, isFlipped, w);
+                        });
+                    }
+                }
+
+                faceCountEl.textContent = resized.length;
+            } catch (_) {}
+
+            animFrameId = requestAnimationFrame(detectLoop);
+        }
+
+        // ============ Register face ============
+        function registerCurrentFace() {
+            const name = nameInput.value.trim();
+            if (!name) { setStatus('请先输入名字', 'error'); return; }
+            if (!isRunning) { setStatus('请先启动摄像头', 'error'); return; }
+            if (currentDescriptors.length === 0) { setStatus('未检测到人脸，请正对摄像头', 'error'); return; }
+
+            // 取检测到的第一张脸 — 存入向量数据库
+            store.add(name, currentDescriptors[0]);
+            updateKnownCount();
+            nameInput.value = '';
+            setStatus(`已注册 "${name}" 的人脸！`, 'success');
+
+            // 立即刷新匹配器
+            lastRecognitionTime = 0;
+        }
+
+        // ============ AR Sticker: 可爱猫耳 ============
+        function drawCatEars(ctx, landmarks, box, isFlipped, canvasW) {
+            const pts = landmarks.positions;
+            const leftArch = pts[19], rightArch = pts[24];
+            const leftOuter = pts[18], rightOuter = pts[25];
+            const nose = pts[33]; // 鼻尖
+
+            const earW = box.width  * 0.26;
+            const earH = box.height * 0.34;
+
+            ctx.save();
+            if (isFlipped) ctx.setTransform(-1, 0, 0, 1, canvasW, 0);
+
+            const topY = box.y - box.height * 0.06;
+            drawCatEar(ctx, leftArch,  leftOuter,  topY, earW, earH, -0.08);
+            drawCatEar(ctx, rightArch, rightOuter, topY, earW, earH,  0.08);
+
+            drawCatWhiskersAndNose(ctx, nose, box, earW);
+
+            ctx.restore();
+        }
+
+        function drawCatEar(ctx, archPt, outerPt, topY, w, h, tilt) {
+            const cx = outerPt.x + (archPt.x - outerPt.x) * 0.35;
+            const baseY = topY;
+            ctx.save();
+            ctx.translate(cx, baseY);
+            ctx.rotate(tilt);
+
+            // 外耳：白色圆角三角
+            ctx.beginPath();
+            ctx.moveTo(-w * 0.45, h * 0.08);
+            ctx.quadraticCurveTo(-w * 0.35, -h * 0.35, -w * 0.02, -h * 0.95);
+            ctx.quadraticCurveTo(0, -h * 1.02, w * 0.02, -h * 0.95);
+            ctx.quadraticCurveTo( w * 0.35, -h * 0.35,  w * 0.45, h * 0.08);
+            ctx.quadraticCurveTo( w * 0.15, h * 0.12,  0, h * 0.06);
+            ctx.quadraticCurveTo(-w * 0.15, h * 0.12, -w * 0.45, h * 0.08);
+            ctx.closePath();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+
+            // 黑色粗描边
+            ctx.strokeStyle = '#2a2a2a';
+            ctx.lineWidth = Math.max(2.5, w * 0.045);
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+
+            // 内耳：粉色
+            ctx.beginPath();
+            ctx.moveTo(-w * 0.22, h * 0.04);
+            ctx.quadraticCurveTo(-w * 0.18, -h * 0.22, -w * 0.02, -h * 0.62);
+            ctx.quadraticCurveTo(0, -h * 0.68, w * 0.02, -h * 0.62);
+            ctx.quadraticCurveTo( w * 0.18, -h * 0.22,  w * 0.22, h * 0.04);
+            ctx.quadraticCurveTo( w * 0.07, h * 0.06,  0, h * 0.03);
+            ctx.quadraticCurveTo(-w * 0.07, h * 0.06, -w * 0.22, h * 0.04);
+            ctx.closePath();
+
+            ctx.fillStyle = '#ff7a9a';
+            ctx.fill();
+
+            // 内耳小高光
+            ctx.beginPath();
+            ctx.ellipse(-w * 0.06, -h * 0.42, w * 0.04, h * 0.08, -0.2, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255,255,255,0.45)';
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function drawCatWhiskersAndNose(ctx, nose, box, earW) {
+            // 小鼻子
+            ctx.beginPath();
+            ctx.ellipse(nose.x, nose.y + box.height * 0.02, earW * 0.08, earW * 0.06, 0, 0, Math.PI * 2);
+            ctx.fillStyle = '#ff9ab8';
+            ctx.fill();
+
+            // 胡须：左右各3根
+            ctx.strokeStyle = '#2a2a2a';
+            ctx.lineWidth = Math.max(1.5, earW * 0.025);
+            ctx.lineCap = 'round';
+
+            const yBase = nose.y + box.height * 0.05;
+            const leftX  = nose.x - box.width * 0.22;
+            const rightX = nose.x + box.width * 0.22;
+
+            const whiskers = [
+                { y: yBase - box.height * 0.04, curve: -box.height * 0.05 },
+                { y: yBase,                     curve: -box.height * 0.01 },
+                { y: yBase + box.height * 0.04, curve:  box.height * 0.03 }
+            ];
+
+            whiskers.forEach(w => {
+                // 左边
+                ctx.beginPath();
+                ctx.moveTo(nose.x - box.width * 0.04, w.y);
+                ctx.quadraticCurveTo(nose.x - box.width * 0.14, w.y + w.curve, leftX, w.y + w.curve * 1.2);
+                ctx.stroke();
+
+                // 右边
+                ctx.beginPath();
+                ctx.moveTo(nose.x + box.width * 0.04, w.y);
+                ctx.quadraticCurveTo(nose.x + box.width * 0.14, w.y + w.curve, rightX, w.y + w.curve * 1.2);
+                ctx.stroke();
+            });
+        }
+
+
+        // ============ 原理解析面板 ============
+        const principleMask = document.getElementById('principleMask');
+        const btnPrinciple = document.getElementById('btnPrinciple');
+        const principleTabBtns = principleMask.querySelectorAll('.principle-tab');
+        let principleTab = 'guide';
+        let liveUpdateTimer = null;
+
+        // 向量数据
+        const vecA = [3, 4, 0];
+        const vecB = [1, 2, 5];
+
+        function buildSteppers() {
+            ['A','B'].forEach(which => {
+                const block = document.getElementById('vecBlock'+which);
+                const arr = which === 'A' ? vecA : vecB;
+                const labels = ['X', 'Y', 'Z'];
+                const colors = ['#e94560','#2ecc71','#3498db'];
+                const identity = which==='A'?'（可以想象成"人脸A"的数字签名）':'（可以想象成"人脸B"的数字签名）';
+                block.innerHTML = `<h4>向量 ${which==='A'?'a':'b'}${identity}</h4>` +
+                    arr.map((v,i) => `
+                    <div class="vec-stepper-row">
+                        <div class="axis-tag" style="background:${colors[i]}">${labels[i]}</div>
+                        <div class="vec-stepper">
+                            <button data-vec="${which}" data-idx="${i}" data-d="-1">&minus;</button>
+                            <div class="val" id="v${which}${i}">${v.toFixed(1)}</div>
+                            <button data-vec="${which}" data-idx="${i}" data-d="1">+</button>
+                        </div>
+                    </div>`).join('');
+            });
+
+            // Stepper button events
+            principleMask.querySelectorAll('.vec-stepper button').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const arr = btn.dataset.vec === 'A' ? vecA : vecB;
+                    const i = parseInt(btn.dataset.idx);
+                    const d = parseFloat(btn.dataset.d);
+                    arr[i] = Math.round((arr[i] + d) * 10) / 10;
+                    document.getElementById('v' + btn.dataset.vec + i).textContent = arr[i].toFixed(1);
+                    refreshExperiment();
+                });
+            });
+        }
+
+        function refreshExperiment() {
+            const a = new Float32Array(vecA), b = new Float32Array(vecB);
+            const nA = norm(a).toFixed(4), nB = norm(b).toFixed(4);
+            const d = dot(a, b).toFixed(4);
+            const subAB = '[' + [...sub(a,b)].map(v=>v.toFixed(2)).join(', ') + ']';
+            const euc = euclideanDistance(a,b).toFixed(4);
+            const cos = cosineSimilarity(a,b).toFixed(4);
+            const eucVal = parseFloat(euc);
+
+            document.getElementById('expResults').innerHTML = `
+                <div class="exp-res-row"><span class="lbl">‖a‖ （a的长度）</span><span class="val">${nA}</span></div>
+                <div class="exp-res-row"><span class="lbl">‖b‖ （b的长度）</span><span class="val">${nB}</span></div>
+                <div class="exp-res-row"><span class="lbl">a·b （点积）</span><span class="val">${d}</span></div>
+                <div class="exp-res-row"><span class="lbl">a−b （逐分量相减）</span><span class="val" style="font-size:0.75rem">${subAB}</span></div>
+                <div class="exp-res-row hl"><span class="lbl">🎯 欧氏距离 ‖a−b‖</span><span class="val">${euc}</span></div>
+                <div class="exp-res-row hl"><span class="lbl">🔗 余弦相似度 cos</span><span class="val">${cos}</span></div>`;
+
+            // 智能解说
+            let commentary = '';
+            if (eucVal < 1.0) {
+                commentary = '<span class="comm-emoji">🟢</span> 这两个向量<strong style="color:#2ecc71">非常接近</strong>！欧氏距离才 ' + euc + '，说明它们几乎是同一个"人"。如果这是两张脸，AI会判定是同一人。';
+            } else if (eucVal < 3.0) {
+                commentary = '<span class="comm-emoji">🟡</span> 这两个向量<strong style="color:#f39c12">有一定距离</strong>（' + euc + '）。不算特别近，但也没差太远。如果这是两张脸，AI会犹豫一下。';
+            } else {
+                commentary = '<span class="comm-emoji">🔴</span> 这两个向量<strong style="color:#e94560">距离很远</strong>（' + euc + '）！它们指向非常不同的方向。如果是两张脸，AI会判定为不同的两个人。';
+            }
+            if (parseFloat(cos) > 0.9) {
+                commentary += '<br><span class="comm-emoji">📐</span> 余弦相似度接近1，说明两个向量的<strong>方向几乎一致</strong>。';
+            } else if (parseFloat(cos) < 0) {
+                commentary += '<br><span class="comm-emoji">📐</span> 余弦相似度为负，意味着两个向量<strong>方向大致相反</strong>，完全不像是同一个东西。';
+            }
+            commentary += '<br><span class="comm-emoji">💡</span> 试着把两个向量改成一样的数值，看看距离会变成<strong style="color:#4ecdc4">0</strong>！';
+            document.getElementById('expCommentary').innerHTML = commentary;
+        }
+
+        function refreshDatabase() {
+            const pool = store.getAll();
+            const el = document.getElementById('dbContent');
+            if (pool.length === 0) {
+                el.innerHTML = '<div class="principle-empty">还没有注册过任何人脸<br><small style="opacity:0.5">在主界面输入名字后点"注册"即可添加</small></div>';
+                return;
+            }
+            let html = '';
+            for (const p of pool) {
+                html += `<div class="principle-card">
+                    <div class="card-head">
+                        <span class="card-name">${escHtml(p.name)}</span>
+                        <span class="card-badge">${p.descriptors.length} 张照片 · ${p.descriptors[0]?p.descriptors[0].length:128} 个数字</span>
+                    </div></div>`;
+            }
+            // 同类 vs 异类
+            if (pool.length >= 2 || pool.some(p => p.descriptors.length >= 2)) {
+                let intra=[], inter=[];
+                for (const p of pool)
+                    for (let i=0;i<p.descriptors.length;i++)
+                        for (let j=i+1;j<p.descriptors.length;j++)
+                            intra.push(euclideanDistance(p.descriptors[i],p.descriptors[j]));
+                for (let i=0;i<pool.length;i++)
+                    for (let j=i+1;j<pool.length;j++)
+                        for (const da of pool[i].descriptors)
+                            for (const db of pool[j].descriptors)
+                                inter.push(euclideanDistance(da,db));
+                const avgI = intra.length ? (intra.reduce((p,c)=>p+c)/intra.length).toFixed(4) : 'N/A';
+                const avgE = inter.length ? (inter.reduce((p,c)=>p+c)/inter.length).toFixed(4) : 'N/A';
+                html += `<div class="tut-insight">
+                    <div class="ti-title"><span class="ti-icon">💡</span>距离统计</div>
+                    <div class="ti-body">
+                        同一人的不同照片，平均距离：<strong style="color:#2ecc71">${avgI}</strong><br>
+                        不同人之间的平均距离：<strong style="color:#e94560">${avgE}</strong><br>
+                        不同人的距离远大于同一人的距离，这就是为什么<span class="tut-highlight">一个简单的距离值就能区分人脸</span>。
+                    </div></div>`;
+            }
+            el.innerHTML = html;
+        }
+
+        function refreshMatching() {
+            if (principleTab !== 'match') return;
+            const el = document.getElementById('matchContent');
+            if (!isRunning || currentDescriptors.length === 0) {
+                el.innerHTML = '<div class="principle-empty">未检测到人脸<br><small style="opacity:0.5">请先启动摄像头</small></div>';
+                return;
+            }
+            const pool = store.getAll();
+            if (pool.length === 0) {
+                el.innerHTML = '<div class="principle-empty">还没有注册过任何人脸<br><small style="opacity:0.5">先返回主界面注册一张脸</small></div>';
+                return;
+            }
+            let html = '';
+            for (const p of pool) {
+                let minD=Infinity, sum=0;
+                for (const d of p.descriptors) {
+                    const dist = euclideanDistance(currentDescriptors[0], d);
+                    if (dist<minD) minD=dist; sum+=dist;
+                }
+                const avgD = sum/p.descriptors.length;
+                const vcls = minD<MATCH_THRESHOLD?'near':(minD<0.7?'warn':'far');
+                const verdict = minD<MATCH_THRESHOLD?'✅ 是这个人':(minD<0.7?'⚠️ 不太确定':'❌ 不是这个人');
+                html += `<div class="principle-card">
+                    <div class="card-head">
+                        <span class="card-name">${escHtml(p.name)}</span>
+                        <span class="card-badge">${verdict}</span>
+                    </div>
+                    <div class="card-row"><span class="k">最小欧氏距离（越小越像）</span><span class="v ${vcls}">${minD.toFixed(4)}</span></div>
+                    <div class="card-row"><span class="k">所有照片平均距离</span><span class="v">${avgD.toFixed(4)}</span></div>
+                </div>`;
+            }
+            el.innerHTML = html;
+            document.getElementById('matchLegend').innerHTML = '📏 &lt;0.5 = 同一人 &nbsp;|&nbsp; 0.5~0.7 = 存疑 &nbsp;|&nbsp; &gt;0.7 = 陌生人';
+        }
+
+        function switchPrincipleTab(tab) {
+            principleTab = tab;
+            principleTabBtns.forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+            principleMask.querySelectorAll('.principle-body > div').forEach(d => d.classList.remove('active'));
+            const target = document.getElementById('tab-' + tab);
+            if (target) target.classList.add('active');
+            clearInterval(liveUpdateTimer);
+            if (tab === 'guide') { /* 静态内容，无需刷新 */ }
+            if (tab === 'exp') refreshExperiment();
+            if (tab === 'db') refreshDatabase();
+            if (tab === 'match') {
+                refreshMatching();
+                liveUpdateTimer = setInterval(refreshMatching, 1500);
+            }
+        }
+
+        principleTabBtns.forEach(btn => {
+            btn.addEventListener('click', () => switchPrincipleTab(btn.dataset.tab));
+        });
+
+        function openPrinciple() {
+            principleMask.classList.add('show');
+            btnPrinciple.classList.add('active');
+            switchPrincipleTab(principleTab);
+        }
+
+        function closePrinciple() {
+            principleMask.classList.remove('show');
+            btnPrinciple.classList.remove('active');
+            clearInterval(liveUpdateTimer);
+            liveUpdateTimer = null;
+        }
+
+        // 初始化 stepper DOM（需要在 open 时可见才能正确渲染）
+        buildSteppers();
+
+        // ============ Event binding ============
+        btnStart.addEventListener('click', () => {
+            if (!modelsLoaded) return;
+            if (isRunning) stopCamera(); else startCamera();
+        });
+
+        btnRegister.addEventListener('click', registerCurrentFace);
+
+        btnManage.addEventListener('click', showRegisteredList);
+
+        document.getElementById('btnSwitch').addEventListener('click', switchCamera);
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden && isRunning) stopCamera();
+        });
+
+        // 贴纸开关
+        btnSticker.addEventListener('click', () => {
+            if (currentSticker === 'catEars') {
+                currentSticker = null;
+                btnSticker.classList.remove('active');
+                btnSticker.textContent = '🐱 猫耳';
+                setStatus('猫耳已关闭');
+            } else {
+                currentSticker = 'catEars';
+                btnSticker.classList.add('active');
+                btnSticker.textContent = '🐱 猫耳 ON';
+                setStatus('可爱猫耳已开启 🐱', 'success');
+            }
+        });
+
+        // 原理解析开关
+        btnPrinciple.addEventListener('click', () => {
+            if (principleMask.classList.contains('show')) closePrinciple();
+            else openPrinciple();
+        });
+        principleMask.addEventListener('click', (e) => {
+            if (e.target === principleMask) closePrinciple();
+        });
+        document.getElementById('btnPrincipleClose').addEventListener('click', closePrinciple);
+
+        // 初始化
+        btnStart.disabled = true;
+        updateKnownCount();
+        loadModels();
+    })();
+    </script>
+</body>
+</html>
